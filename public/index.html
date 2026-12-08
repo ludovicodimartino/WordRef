@@ -124,10 +124,17 @@ button { font: inherit; color: inherit; }
 .pill.none { color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
 .note { color: var(--muted); font-size: .9rem; margin: 10px 2px 0; }
 
-.opts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 18px; }
-.sw { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; cursor: pointer; }
-.sw input { width: 18px; height: 18px; accent-color: var(--blue); margin: 0; }
-.sw small { grid-column: 2; color: var(--muted); font-size: .84rem; }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 18px; }
+.sw { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; column-gap: 14px; row-gap: 4px; align-items: start; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.sw:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); }
+.sw:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+.sw:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.sw span { grid-column: 1; grid-row: 1; font-weight: 600; line-height: 1.3; }
+.sw small { grid-column: 1 / -1; grid-row: 2; color: var(--muted); font-size: .84rem; line-height: 1.4; }
+.sw input { grid-column: 2; grid-row: 1; appearance: none; -webkit-appearance: none; margin: 1px 0 0; width: 38px; height: 22px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; outline: none; }
+.sw input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.sw input:checked { background: var(--blue); }
+.sw input:checked::after { transform: translateX(16px); }
 
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .summary { color: var(--muted); }
@@ -247,7 +254,8 @@ footer { margin-top: 24px; color: var(--muted); font-size: .88rem; text-align: c
       <p class="note" id="numNote" hidden>Labels like “1” or “a)” are turned off: they would match everywhere in the text. You can turn them on in the list.</p>
       <div class="opts">
         <label class="sw"><input type="checkbox" id="whole" checked><span>Whole words only</span><small><code>R_TEC_1</code> does not link <code>R_TEC_10</code></small></label>
-        <label class="sw"><input type="checkbox" id="caseS"><span>Match case</span></label>
+        <label class="sw"><input type="checkbox" id="caseS"><span>Match case</span><small><code>r_tec_1</code> does not link <code>R_TEC_1</code></small></label>
+        <label class="sw"><input type="checkbox" id="replaceLinks"><span>Replace existing links</span><small>Mentions that already have a hyperlink are re-linked to the bookmark</small></label>
       </div>
       <div class="bar">
         <div class="summary" id="summary" aria-live="polite"></div>
@@ -614,7 +622,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     // --- 2) collegamenti
     const labels = Array.from(anchors.keys()).sort((a, b) => b.length - a.length);
-    const stats = { bookmarks: bookmarks.length, links: 0, perLabel: {}, duplicates: Array.from(duplicates) };
+    const stats = { bookmarks: bookmarks.length, links: 0, replaced: 0, perLabel: {}, duplicates: Array.from(duplicates) };
     labels.forEach(l => (stats.perLabel[l] = 0));
 
     if (labels.length) {
@@ -628,6 +636,31 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       for (const p of paragraphs) {
         // i controlli ortografici spezzano i run: sono privi di significato per il testo
         for (const pe of kids(p, 'proofErr')) p.removeChild(pe);
+
+        // optionally drop existing hyperlinks whose text mentions one of the labels,
+        // so that the mention can be re-linked to the bookmark
+        if (opts.replaceExisting) {
+          for (const h of kids(p, 'hyperlink')) {
+            const text = $$(h, 't').map(t => t.textContent).join('');
+            re.lastIndex = 0;
+            let hm, hit = false;
+            while ((hm = re.exec(text))) {
+              if (hm[0].length === 0) { re.lastIndex++; continue; }
+              const lab = opts.caseSensitive ? hm[0] : byLower.get(hm[0].toLowerCase());
+              if (lab && anchors.has(lab) && ownerOf.get(p) !== lab) { hit = true; break; }
+            }
+            if (!hit) continue;
+            for (const r of kids(h, 'r')) {
+              const rpr = kid(r, 'rPr');
+              const rs = rpr && kid(rpr, 'rStyle');
+              if (rs && /hyperlink/i.test(wval(rs) || '')) rpr.removeChild(rs);
+              if (rpr && !rpr.childNodes.length) r.removeChild(rpr);
+            }
+            while (h.firstChild) p.insertBefore(h.firstChild, h);
+            p.removeChild(h);
+            stats.replaced++;
+          }
+        }
 
         const nodes = Array.from(p.childNodes);
         const segs = [];      // { node, start, end } per i run semplici
@@ -758,7 +791,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const el = {
     bench: $('bench'), drop: $('drop'), file: $('file'), err: $('err'),
     list: $('list'), found: $('found'), numNote: $('numNote'), summary: $('summary'),
-    caseS: $('caseS'), whole: $('whole'), go: $('go'),
+    caseS: $('caseS'), repl: $('replaceLinks'), whole: $('whole'), go: $('go'),
     nLinks: $('nLinks'), nMarks: $('nMarks'), warn: $('warn'), dl: $('dl'), again: $('again'),
     s1: $('s1sum'), s2: $('s2sum'), s3: $('s3sum'),
   };
@@ -828,7 +861,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
   }
 
-  const opts = () => ({ labels: selected, caseSensitive: el.caseS.checked, wholeWord: el.whole.checked });
+  const opts = () => ({ labels: selected, caseSensitive: el.caseS.checked, wholeWord: el.whole.checked, replaceExisting: el.repl.checked });
 
   // simulazione su copia del documento: conteggi per etichetta (tutte) e totali (selezione)
   function simulate() {
@@ -875,6 +908,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     el.summary.innerHTML = selected.size
       ? '<b>' + plural(sel.bookmarks, 'bookmark', 'bookmarks') + '</b> and <b>' + plural(sel.links, 'link', 'links') + '</b>'
       : 'Select at least one label';
+    if (selected.size && sel.replaced) el.summary.innerHTML += ', replacing <b>' + plural(sel.replaced, 'existing link', 'existing links') + '</b>';
     el.go.disabled = selected.size === 0;
     el.s2.textContent = selected.size ? plural(selected.size, 'label', 'labels') + ' selected' : 'Nothing selected';
   }
@@ -924,6 +958,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // un file trascinato fuori dalla zona non deve far aprire il documento nel browser
   ['dragover', 'drop'].forEach(ev => window.addEventListener(ev, e => e.preventDefault()));
   el.caseS.addEventListener('change', () => refresh(true));
+  el.repl.addEventListener('change', () => refresh(true));
   el.whole.addEventListener('change', () => refresh(true));
   $('selAll').addEventListener('click', () => setSel(() => true));
   $('selNone').addEventListener('click', () => setSel(() => false));

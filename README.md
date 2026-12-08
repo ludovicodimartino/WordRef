@@ -7,5 +7,5 @@ Upload a `.docx` whose requirements are numbered with a custom list format (e.g.
 - Runs entirely in the browser: the file is never uploaded anywhere.
 - Single self-contained HTML file (HTML, CSS, JavaScript, JSZip and font embedded), works offline.
 - Multi-level lists, restarts, start overrides, style-based numbering and split text runs are handled.
-- Options: choose which labels to link, whole-word matching, case sensitivity.
+- Options: choose which labels to link, whole-word matching, case sensitivity, replace existing links.
 - Limitations: only the document body is processed (not headers, footers or notes); labels typed by hand without automatic numbering are not detected.
